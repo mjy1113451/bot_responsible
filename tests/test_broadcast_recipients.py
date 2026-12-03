@@ -75,6 +75,19 @@ class BroadcastRecipientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.calls_for("get_login_info")), 1)
         self.assertEqual([call.kwargs["user_id"] for call in self.calls_for("send_private_msg")], [300])
 
+    async def test_skips_protocol_device_peers_masquerading_as_friends(self):
+        device_ids = (0x7E000001, 0x7E000002, 0x7E000003)
+        self.friends = [
+            {"user_id": uid, "nickname": name}
+            for uid, name in zip(device_ids, ("我的电脑", "我的手机", "我的Pad"))
+        ] + [{"user_id": 300}]
+        replies = await self.broadcast()
+        sends = self.calls_for("send_private_msg")
+        self.assertEqual([call.kwargs["user_id"] for call in sends], [300])
+        self.assertIn("好友：成功 1，失败 0", replies[0])
+        self.assertNotIn("失败QQ号", replies[0])
+        self.assertNotIn("2113929217", replies[0])
+
     async def test_group_exclusions_and_history_behavior_are_unchanged(self):
         self.groups = [{"group_id": gid} for gid in (10, 20, 30)]
         self.manager.broadcast_exclude_groups = ["10"]
