@@ -30,6 +30,12 @@ NOT_FRIEND_HINT = re.compile(
     re.IGNORECASE,
 )
 
+# SnowLuma 会把「我的电脑 / 我的手机 / 我的Pad」三个设备对端当作好友条目
+# 追加进 get_friend_list，并使用保留 UIN（0x7E000001 起连续三个）。它们不是
+# 真实 QQ 好友，主动私聊必然失败；公告广播必须跳过，否则失败列表里会出现
+# 并不存在于好友列表中的伪 QQ 号（#92）。
+DEVICE_PEER_USER_IDS = frozenset({0x7E000001, 0x7E000002, 0x7E000003})
+
 # 尝试导入 AiocqhttpMessageEvent（用于类型提示）
 try:
     from astrbot.core.platform.sources.aiocqhttp.aiocqhttp_message_event import (
@@ -478,6 +484,14 @@ class RelationshipManager(Star):
         """
         wording = self._not_friend_wording(res)
         return bool(wording) and bool(NOT_FRIEND_HINT.search(wording))
+
+    @staticmethod
+    def _is_device_peer(uid: str) -> bool:
+        """是否为协议端塞进好友列表的设备对端（不是真实 QQ 好友）。"""
+        try:
+            return int(uid) in DEVICE_PEER_USER_IDS
+        except (TypeError, ValueError):
+            return False
 
     async def _notify(self, msg: str):
         """修复7: 委托给 _notify_with_ids，忽略返回值"""
@@ -2988,7 +3002,7 @@ class RelationshipManager(Star):
         excluded_friend_ids = {sender_id, str(self_id).strip()}
         for f in friend_items:
             fid = str(f.get("user_id") or "").strip()
-            if not fid or fid in excluded_friend_ids:
+            if not fid or fid in excluded_friend_ids or self._is_device_peer(fid):
                 continue
             sent = False
             last_res: Any = None
